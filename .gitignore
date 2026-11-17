@@ -1,0 +1,170 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+coverage/
+.pub-cache/
+.pub/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+key.properties
+
+# Backup
+*.bak
+*.backup
+
+# =========================
+# BACKUP - JANGAN UPLOAD
+# =========================
+backup/
+backups/
+Backup/
+Backups/
+**/backup/
+**/backups/
+**/Backup/
+**/Backups/
+*backup*/
+*Backup*/
+*.bak
+*.backup
+*.bak.*
+*.backup.*
+*.old
+*.orig
+*.tmp
+*.temp
+*~
+*.zip
+*.rar
+*.7z
+
+# =========================
+# FLUTTER GENERATED FILES
+# =========================
+.dart_tool/
+build/
+coverage/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+
+# =========================
+# ENVIRONMENT & SECRETS
+# =========================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+key.properties
+
+# =========================
+# IDE
+# =========================
+.idea/
+*.iml
+
+
+# BACKUP FILES AND FOLDERS
+backup/
+backups/
+**/backup/
+**/backups/
+*backup*/
+*Backup*/
+*.bak
+*.bak_*
+*.bak-*
+*.backup
+*.backup.*
+*.old
+*.orig
+*.tmp
+*.temp
+*~
+
+# LOCAL REFERENCES
+/references/
+
+# ARCHIVES
+*.zip
+*.rar
+*.7z
+
+# SECRETS
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+key.properties
+
+# FLUTTER GENERATED
+.dart_tool/
+build/
+coverage/
+.pub-cache/
