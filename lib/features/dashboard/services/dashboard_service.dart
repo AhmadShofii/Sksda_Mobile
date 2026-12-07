@@ -1,3 +1,5 @@
+import '../../../core/config/api_config.dart';
+import '../../../core/network/api_client.dart';
 import '../../tugas/models/tugas_model.dart';
 import '../../disposisi/models/disposisi_model.dart';
 
@@ -33,6 +35,36 @@ class DashboardRecentDisposisi {
 
 class DashboardService {
   DashboardService._();
+
+  static Future<({DashboardSummary summary, List<TugasItem> tasks, List<DashboardRecentDisposisi> recent, List<String> agenda})> load() async {
+    final response = await ApiClient.get('${ApiConfig.baseUrl}/dashboard/staff');
+    if (response is! Map || response['status'] != true || response['data'] is! Map) {
+      throw const FormatException('Respons dashboard tidak valid');
+    }
+    final data = response['data'] as Map;
+    final summary = data['summary'];
+    if (summary is! Map || data['tasks'] is! List || data['recent'] is! List || data['agenda'] is! List) {
+      throw const FormatException('Data dashboard tidak valid');
+    }
+    int count(String key) {
+      final value = summary[key];
+      if (value is! int || value < 0) throw const FormatException('Statistik tidak valid');
+      return value;
+    }
+    final tasks = (data['tasks'] as List).map((row) => TugasItem.fromJson(Map<String, dynamic>.from(row as Map))).toList();
+    final recent = (data['recent'] as List).map((row) {
+      final id = int.tryParse(row['id'].toString());
+      if (id == null || id < 1) throw const FormatException('ID disposisi tidak valid');
+      return DashboardRecentDisposisi(id: id, perihal: row['perihal']?.toString() ?? '-', pengirim: row['pengirim']?.toString() ?? '-', waktu: row['created_at']?.toString() ?? '-', sifat: row['sifat_surat']?.toString().toUpperCase() ?? '-');
+    }).toList();
+    final agenda = (data['agenda'] as List).map((row) {
+      if (row is! Map || row['judul'] is! String || row['jam_mulai'] is! String || row['jam_selesai'] is! String) {
+        throw const FormatException('Agenda tidak valid');
+      }
+      return "${row['jam_mulai']} - ${row['jam_selesai']} | ${row['judul']}";
+    }).toList();
+    return (agenda: agenda, summary: DashboardSummary(tugasAktif: count('tugasAktif'), deadlineHariIni: count('deadlineHariIni'), disposisiBaru: count('disposisiBaru'), menungguReview: count('menungguReview')), tasks: tasks, recent: recent);
+  }
 
   static DashboardSummary calculateSummary(
     List<TugasItem> tasks,

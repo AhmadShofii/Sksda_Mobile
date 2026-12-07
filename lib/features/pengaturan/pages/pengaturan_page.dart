@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/config/api_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_header.dart';
@@ -26,24 +27,30 @@ class PengaturanPage extends StatefulWidget {
 }
 
 class _PengaturanPageState extends State<PengaturanPage> {
-  // Switch states
-  bool _twoFactorAuth = true;
-  bool _pushNotifications = true;
-  bool _taskDeadlines = true;
-  bool _newMailDisposition = true;
-  bool _dailyEmailSummary = false;
-  bool _biometricLock = true;
-
-  // Values
-  String _language = 'Indonesia';
-  String _theme = 'Terang';
-  String _textSize = 'Sedang';
-  String _autoLock = '5 menit';
-  String _connectedDevices = '2 perangkat';
-
+  bool _showUnreadOnly = false;
+  bool _preferenceReady = false;
   @override
-  void dispose() {
-    super.dispose();
+  void initState() {
+    super.initState();
+    _loadPreference();
+  }
+  Future<void> _loadPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted) setState(() { _showUnreadOnly = prefs.getBool('notification_unread_only') ?? false; _preferenceReady = true; });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Preferensi tidak dapat dimuat.')));
+    }
+  }
+  Future<void> _savePreference(bool value) async {
+    setState(() => _preferenceReady = false);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setBool('notification_unread_only', value)) throw StateError('Save failed');
+      if (mounted) setState(() => _showUnreadOnly = value);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Preferensi gagal disimpan.')));
+    } finally { if (mounted) setState(() => _preferenceReady = true); }
   }
 
   void _handleLogout() {
@@ -289,77 +296,16 @@ class _PengaturanPageState extends State<PengaturanPage> {
   }
 
   void _showServerConfigDialog() {
-    final urlController = TextEditingController(text: ApiConfig.baseUrl);
-
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Konfigurasi Server API',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Ubah Base URL REST API Backend jika menggunakan emulator atau LAN:',
-              style: TextStyle(fontSize: 12, color: AppColors.textGrey),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: urlController,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: 'http://localhost:8080/api',
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: [
-                ActionChip(
-                  label: const Text(
-                    'Localhost (8080)',
-                    style: TextStyle(fontSize: 11),
-                  ),
-                  onPressed: () =>
-                      urlController.text = 'http://localhost:8080/api',
-                ),
-                ActionChip(
-                  label: const Text(
-                    'Android (10.0.2.2)',
-                    style: TextStyle(fontSize: 11),
-                  ),
-                  onPressed: () =>
-                      urlController.text = 'http://10.0.2.2:8080/api',
-                ),
-              ],
-            ),
-          ],
-        ),
+        title: const Text('Informasi Server API'),
+        content: Text('Server: ${ApiConfig.baseUrl}\n\n'
+            'Alamat server ditentukan oleh konfigurasi aplikasi.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryBlue,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              ApiConfig.setBaseUrl(urlController.text.trim());
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Base URL diubah ke: ${ApiConfig.baseUrl}'),
-                  backgroundColor: AppColors.primaryBlue,
-                ),
-              );
-            },
-            child: const Text('Terapkan'),
+            child: const Text('Tutup'),
           ),
         ],
       ),
@@ -482,7 +428,7 @@ class _PengaturanPageState extends State<PengaturanPage> {
                       _buildNavigationTile(
                         icon: Icons.person_outline,
                         title: 'Edit Profil',
-                        subtitle: 'Nama, foto, dan kontak',
+                        subtitle: 'Nama dan kontak',
                         onTap: () {
                           Navigator.push(
                             context,
@@ -500,7 +446,7 @@ class _PengaturanPageState extends State<PengaturanPage> {
                       _buildNavigationTile(
                         icon: Icons.lock_outline,
                         title: 'Ganti Password',
-                        subtitle: 'Terakhir diubah 30 hari lalu',
+                        subtitle: 'Ubah kata sandi akun',
                         onTap: _showChangePasswordDialog,
                       ),
                       const Divider(
@@ -508,165 +454,23 @@ class _PengaturanPageState extends State<PengaturanPage> {
                         thickness: 1,
                         color: AppColors.cardBorder,
                       ),
-                      _buildSwitchTile(
-                        icon: Icons.verified_user_outlined,
-                        title: 'Verifikasi Dua Langkah',
-                        subtitle: 'Lapisan keamanan tambahan saat masuk',
-                        value: _twoFactorAuth,
-                        onChanged: (val) =>
-                            setState(() => _twoFactorAuth = val),
-                      ),
+                      const ListTile(title: Text('Verifikasi dua langkah'), subtitle: Text('Tidak dapat dikonfigurasi dari aplikasi.')),
                     ],
                   ),
                   const SizedBox(height: 14),
-
-                  // CARD 2: NOTIFIKASI
-                  _buildSectionCard(
-                    icon: Icons.notifications_outlined,
-                    title: 'Notifikasi',
-                    children: [
-                      _buildSwitchTile(
-                        icon: Icons.notifications_outlined,
-                        title: 'Notifikasi Push',
-                        subtitle: 'Terima pemberitahuan di perangkat',
-                        value: _pushNotifications,
-                        onChanged: (val) =>
-                            setState(() => _pushNotifications = val),
-                      ),
-                      const Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.cardBorder,
-                      ),
-                      _buildSwitchTile(
-                        icon: Icons.check_circle_outline,
-                        title: 'Tugas & Deadline',
-                        subtitle: 'Pengingat tugas mendekati tenggat',
-                        value: _taskDeadlines,
-                        onChanged: (val) =>
-                            setState(() => _taskDeadlines = val),
-                      ),
-                      const Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.cardBorder,
-                      ),
-                      _buildSwitchTile(
-                        icon: Icons.mail_outline,
-                        title: 'Surat & Disposisi Baru',
-                        subtitle: 'Informasi surat masuk dan disposisi',
-                        value: _newMailDisposition,
-                        onChanged: (val) =>
-                            setState(() => _newMailDisposition = val),
-                      ),
-                      const Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.cardBorder,
-                      ),
-                      _buildSwitchTile(
-                        icon: Icons.description_outlined,
-                        title: 'Ringkasan Harian via Email',
-                        subtitle: 'Rekap aktivitas setiap pagi',
-                        value: _dailyEmailSummary,
-                        onChanged: (val) =>
-                            setState(() => _dailyEmailSummary = val),
-                      ),
-                    ],
-                  ),
+                  _buildSectionCard(icon: Icons.notifications_outlined, title: 'Notifikasi', children: [
+                    _buildSwitchTile(icon: Icons.notifications_outlined, title: 'Tampilkan belum dibaca saat dibuka', subtitle: 'Preferensi tampilan lokal pada perangkat ini', value: _showUnreadOnly, onChanged: _preferenceReady ? _savePreference : null),
+                    const ListTile(title: Text('Push dan pengingat email'), subtitle: Text('Belum tersedia.')),
+                  ]),
                   const SizedBox(height: 14),
-
-                  // CARD 3: TAMPILAN & BAHASA
-                  _buildSectionCard(
-                    icon: Icons.wb_sunny_outlined,
-                    title: 'Tampilan & Bahasa',
-                    children: [
-                      _buildValueTile(
-                        icon: Icons.language,
-                        title: 'Bahasa',
-                        value: _language,
-                        onTap: () {
-                          // Info dialog
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Bahasa sistem: Bahasa Indonesia'),
-                            ),
-                          );
-                        },
-                      ),
-                      const Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.cardBorder,
-                      ),
-                      _buildValueTile(
-                        icon: Icons.light_mode_outlined,
-                        title: 'Tema',
-                        value: _theme,
-                        onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Tema: Mode Terang (Default BKSDA)',
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.cardBorder,
-                      ),
-                      _buildValueTile(
-                        icon: Icons.text_fields,
-                        title: 'Ukuran Teks',
-                        value: _textSize,
-                        onTap: () {},
-                      ),
-                    ],
-                  ),
+                  _buildSectionCard(icon: Icons.wb_sunny_outlined, title: 'Tampilan & Bahasa', children: const [
+                    ListTile(title: Text('Bahasa Indonesia'), subtitle: Text('Tema terang; pengaturan tampilan lain belum tersedia.')),
+                  ]),
                   const SizedBox(height: 14),
-
-                  // CARD 4: KEAMANAN
-                  _buildSectionCard(
-                    icon: Icons.shield_outlined,
-                    title: 'Keamanan',
-                    children: [
-                      _buildSwitchTile(
-                        icon: Icons.fingerprint,
-                        title: 'Kunci Biometrik',
-                        subtitle: 'Buka aplikasi dengan sidik jari / Face ID',
-                        value: _biometricLock,
-                        onChanged: (val) =>
-                            setState(() => _biometricLock = val),
-                      ),
-                      const Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.cardBorder,
-                      ),
-                      _buildValueTile(
-                        icon: Icons.access_time,
-                        title: 'Kunci Otomatis',
-                        value: _autoLock,
-                        onTap: () {},
-                      ),
-                      const Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.cardBorder,
-                      ),
-                      _buildValueTile(
-                        icon: Icons.devices,
-                        title: 'Perangkat Terhubung',
-                        value: _connectedDevices,
-                        onTap: () {},
-                      ),
-                    ],
-                  ),
+                  _buildSectionCard(icon: Icons.shield_outlined, title: 'Keamanan', children: const [
+                    ListTile(title: Text('Biometrik, kunci otomatis dan perangkat terhubung'), subtitle: Text('Belum tersedia.')),
+                  ]),
                   const SizedBox(height: 14),
-
                   // CARD 5: TENTANG
                   _buildSectionCard(
                     icon: Icons.info_outline,
@@ -737,7 +541,7 @@ class _PengaturanPageState extends State<PengaturanPage> {
                       ),
                       _buildNavigationTile(
                         icon: Icons.dns_outlined,
-                        title: 'Konfigurasi Server API',
+                        title: 'Informasi Server API',
                         subtitle: ApiConfig.baseUrl,
                         onTap: _showServerConfigDialog,
                       ),
@@ -965,7 +769,7 @@ class _PengaturanPageState extends State<PengaturanPage> {
     required String title,
     required String subtitle,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool>? onChanged,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

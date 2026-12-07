@@ -14,6 +14,7 @@ class DisposisiPage extends StatefulWidget {
 class _DisposisiPageState extends State<DisposisiPage> {
   List<DisposisiItem> _items = [];
   bool _isLoading = true;
+  bool _loadFailed = false;
   String _selectedStatus = 'Baru';
   final _searchController = TextEditingController();
 
@@ -37,13 +38,18 @@ class _DisposisiPageState extends State<DisposisiPage> {
   }
 
   Future<void> _loadDisposisi() async {
-    setState(() => _isLoading = true);
+    if (!mounted || (_isLoading && _loadFailed)) return;
+    setState(() { _isLoading = true; _loadFailed = false; });
+    try {
     final items = await DisposisiService.getDisposisiList();
     if (mounted) {
       setState(() {
         _items = items;
         _isLoading = false;
       });
+    }
+    } catch (_) {
+      if (mounted) setState(() { _isLoading = false; _loadFailed = true; });
     }
   }
 
@@ -256,6 +262,10 @@ class _DisposisiPageState extends State<DisposisiPage> {
                   ),
                 ),
               )
+            else if (_loadFailed)
+              TextButton(onPressed: _loadDisposisi, child: const Text('Gagal memuat disposisi. Coba lagi'))
+            else if (_items.isEmpty)
+              const Center(child: Text('Tidak ada disposisi'))
             else
               ..._items.map((item) => _buildDisposisiCard(item)),
 
@@ -265,9 +275,9 @@ class _DisposisiPageState extends State<DisposisiPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Menampilkan 1-3 dari 3 data baru',
-                  style: TextStyle(fontSize: 11, color: AppColors.textGrey),
+                Text(
+                  'Menampilkan ${_loadFailed ? 0 : _items.length} disposisi',
+                  style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
                 ),
                 Row(
                   children: [

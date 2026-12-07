@@ -7,6 +7,74 @@ import '../models/surat_model.dart';
 class SuratService {
   SuratService._();
 
+  static String get _drafts => '${ApiConfig.baseUrl}/staf/surat-keluar/drafts';
+
+  static SuratItem _item(dynamic response, String jenis) {
+    if (response is! Map || response['status'] != true || response['data'] is! Map) {
+      throw const FormatException('Respons surat tidak valid.');
+    }
+    final item = SuratItem.fromJson(Map<String, dynamic>.from(response['data'] as Map), jenis: jenis);
+    if (item.id <= 0) throw const FormatException('ID surat tidak valid.');
+    return item;
+  }
+
+  static Future<SuratItem> getDetail(SuratItem item) async {
+    if (item.jenis == 'draft') return getDraft(item.id);
+    final url = item.jenis == 'masuk' ? ApiConfig.suratMasukDetail(item.id) :
+      item.jenis == 'arsip' ? ApiConfig.arsipDetail(item.id) : ApiConfig.suratKeluarDetail(item.id);
+    return _item(await ApiClient.get(url), item.jenis);
+  }
+
+  static Future<List<SuratItem>> getArsip() async {
+    final r = await ApiClient.get(ApiConfig.arsip);
+    if (r is! Map || r['status'] != true || r['data'] is! List) throw const FormatException('Respons arsip tidak valid.');
+    return (r['data'] as List).map((row) => _item({'status': true, 'data': row}, 'arsip')).toList();
+  }
+
+  static Future<List<SuratItem>> getDrafts() async {
+    final response = await ApiClient.get(_drafts);
+    if (response is! Map || response['status'] != true || response['data'] is! List) {
+      throw const FormatException('Respons daftar draft tidak valid.');
+    }
+    return (response['data'] as List).map((row) => _item({'status': true, 'data': row}, 'draft')).toList();
+  }
+
+  static Future<SuratItem> getDraft(int id) async => _item(await ApiClient.get('$_drafts/$id'), 'draft');
+
+  static Future<SuratItem> saveDraft(Map<String, String> body, {int? id}) async {
+    final response = id == null ? await ApiClient.post(_drafts, body: body) : await ApiClient.patch('$_drafts/$id', body: body);
+    return _item(response, 'draft');
+  }
+
+  static Future<SuratItem> finalizeDraft(int id) async => _item(await ApiClient.post('$_drafts/$id/finalize'), 'keluar');
+
+  static Future<void> uploadDraftFile(int id, String name, Uint8List bytes) async {
+    if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024 || !{'pdf','docx','jpg','jpeg','png'}.contains(name.split('.').last.toLowerCase())) {
+      throw ArgumentError('Lampiran tidak valid (maksimal 10 MB).');
+    }
+    final response = await ApiClient.uploadMultipartBytes(url: '$_drafts/$id/file', fieldName: 'file', fileName: name, fileBytes: bytes);
+    if (response is! Map || response['status'] != true) throw const FormatException('Upload belum terkonfirmasi.');
+  }
+
+  static Future<Uint8List> downloadAttachment(SuratItem item) {
+    if (item.id <= 0) throw ArgumentError('ID surat tidak valid.');
+    switch (item.jenis) {
+      case 'draft': return downloadDraftFile(item.id);
+      case 'masuk': return ApiClient.downloadBytes(ApiConfig.suratMasukFile(item.id));
+      case 'keluar': return downloadSuratKeluarFile(item.id);
+      case 'arsip': return ApiClient.downloadBytes(ApiConfig.arsipFile(item.id));
+      default: throw ArgumentError('Jenis surat tidak valid.');
+    }
+  }
+
+  static Future<Uint8List> downloadDraftFile(int id) => ApiClient.downloadBytes('$_drafts/$id/file');
+
+  static Future<void> removeDraftFile(int id) async {
+    final response = await ApiClient.delete('$_drafts/$id/file');
+    if (response is! Map || response['status'] != true) throw const FormatException('Penghapusan belum terkonfirmasi.');
+  }
+
+
   static Future<List<SuratItem>> getSuratMasuk({
     String? search,
     String? status,
@@ -149,76 +217,4 @@ class SuratService {
     return await ApiClient.downloadBytes(ApiConfig.suratKeluarFile(suratId));
   }
 
-  static List<SuratItem> _fallbackSuratMasuk() {
-    return [
-      SuratItem(
-        id: 1,
-        nomor: 'S.123/MenLHK/Setjen/2023',
-        noAgenda: 'AGD-001',
-        perihal: 'Undangan Rapat Koordinasi Konservasi Nasional',
-        pihak: 'Kementerian LHK',
-        klasifikasi: 'Penting',
-        tanggal: '12 Okt 2023, 09:00 WIB',
-        jenis: 'masuk',
-        status: 'Penting',
-        isi:
-            'Mohon kehadiran Kepala Balai pada rapat koordinasi yang akan diselenggarakan secara hibrida di Gedung Manggala Wanabakti...',
-      ),
-      SuratItem(
-        id: 2,
-        nomor: 'B.456/BKSDA-JT/TU/10/2023',
-        noAgenda: 'AGD-002',
-        perihal: 'Laporan Bulanan Patroli Kawasan',
-        pihak: 'Balai TN Karimunjawa',
-        klasifikasi: 'Biasa',
-        tanggal: '10 Okt 2023, 14:30 WIB',
-        jenis: 'masuk',
-        status: 'Biasa',
-        isi:
-            'Terlampir laporan kegiatan patroli kawasan periode September 2023 termasuk rekapitulasi temuan satwa liar...',
-      ),
-      SuratItem(
-        id: 3,
-        nomor: 'S.789/DinasHut/Prov/2023',
-        noAgenda: 'AGD-003',
-        perihal: 'Permohonan Bantuan Tenaga Ahli',
-        pihak: 'Dinas Kehutanan Prov Jateng',
-        klasifikasi: 'Didisposisikan',
-        tanggal: '08 Okt 2023, 11:15 WIB',
-        jenis: 'masuk',
-        status: 'Didisposisikan',
-        isi:
-            'Permohonan penugasan personil untuk identifikasi jenis satwa liar di kawasan hutan lindung Pemalang Selatan.',
-      ),
-    ];
-  }
-
-  static List<SuratItem> _fallbackSuratKeluar() {
-    return [
-      SuratItem(
-        id: 101,
-        nomor: 'S.123/BKSDA-JT/2023',
-        noAgenda: 'SK-2023-089',
-        perihal: 'Undangan Rapat Koordinasi Pengelolaan Kawasan Konservasi',
-        pihak: 'Kepala Dinas Lingkungan Hidup Provinsi Jawa Tengah',
-        klasifikasi: 'Biasa',
-        tanggal: '24 Okt 2023, 10:30 WIB',
-        jenis: 'keluar',
-        status: 'Draft',
-        isi:
-            'Dalam rangka sinkronisasi program kerja pengelolaan kawasan konservasi dan keanekaragaman hayati di wilayah Provinsi Jawa Tengah...',
-      ),
-      SuratItem(
-        id: 102,
-        nomor: 'S.095/BKSDA-JT/PK/2023',
-        noAgenda: 'SK-2023-090',
-        perihal: 'Pemberitahuan Pelaksanaan Patroli Rutin Sektor II',
-        pihak: 'Camat Watukumpul',
-        klasifikasi: 'Biasa',
-        tanggal: '20 Okt 2023, 08:00 WIB',
-        jenis: 'keluar',
-        status: 'Terkirim',
-      ),
-    ];
-  }
 }

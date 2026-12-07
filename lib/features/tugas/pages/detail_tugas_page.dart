@@ -154,7 +154,7 @@ class _DetailTugasPageState extends State<DetailTugasPage> {
                   if (intVal == 100) {
                     _task.status = 'Menunggu Review';
                   } else if (intVal > 0) {
-                    _task.status = 'Berjalan';
+                    _task.status = _task.progress == 0 ? 'Belum Mulai' : 'Berjalan';
                   }
                 });
                 try {

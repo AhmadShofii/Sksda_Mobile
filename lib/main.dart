@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'core/widgets/cinematic_splash.dart';
+import 'features/notifikasi/services/notifikasi_service.dart';
 import 'package:flutter/material.dart';
 import 'core/storage/auth_storage.dart';
+import 'features/auth/services/auth_service.dart';
 import 'core/theme/app_colors.dart';
 import 'core/widgets/app_bottom_bar.dart';
 import 'core/widgets/app_header.dart';
@@ -24,16 +28,76 @@ import 'features/pengaturan/pages/pengaturan_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AuthStorage.init();
-  runApp(const EOfficeApp());
+  runApp(const EOfficeApp(initializeStorage: true));
 }
 
-class EOfficeApp extends StatelessWidget {
-  const EOfficeApp({super.key});
+class EOfficeApp extends StatefulWidget {
+  final bool initializeStorage;
+  final bool storageFailed;
+  final bool validateOnStartup;
+  const EOfficeApp({super.key, this.storageFailed = false,
+    this.validateOnStartup = false, this.initializeStorage = false});
 
   @override
-  Widget build(BuildContext context) {
+  State<EOfficeApp> createState() => _EOfficeAppState();
+}
+
+class _EOfficeAppState extends State<EOfficeApp> {
+  bool _startupHold = false;
+  bool _pending = false;
+  bool _initializing = false;
+  bool _storageFailed = false;
+  bool _validationFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initializeStorage) {
+      _initializing = true;
+      _startupHold = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        if (mounted) setState(() => _startupHold = false);
+      });
+      _initialize();
+    } else if (widget.validateOnStartup && !widget.storageFailed) {
+      _pending = true;
+      _validate();
+    }
+  }
+
+  Future<void> _initialize() async {
+    try {
+      await AuthStorage.init();
+    } catch (_) {
+      if (mounted) setState(() { _storageFailed = true; _initializing = false; });
+      return;
+    }
+    if (!mounted) return;
+    if (AuthStorage.isLoggedIn) await _validate();
+    if (mounted) setState(() => _initializing = false);
+  }
+
+  Future<void> _validate() async {
+    setState(() { _pending = true; _validationFailed = false; });
+    try {
+      await AuthService.validateRestoredSession();
+    } catch (_) {
+      if (mounted) setState(() => _validationFailed = true);
+    } finally {
+      if (mounted) setState(() => _pending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: AuthStorage.authStateListenable,
+    builder: (context, loggedIn, _) => _buildApp(loggedIn),
+  );
+
+  Widget _buildApp(bool loggedIn) {
     return MaterialApp(
+      key: ValueKey<Object>(_startupHold || _initializing ? 'startup' : AuthStorage.generation),
       debugShowCheckedModeBanner: false,
       title: 'E-Office SKSDA II Pemalang',
       theme: ThemeData(
@@ -74,7 +138,19 @@ class EOfficeApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const AuthGateway(),
+      home: (widget.storageFailed || _storageFailed)
+          ? const Scaffold(body: Center(child: Text('Penyimpanan sesi gagal. Mulai ulang aplikasi.')))
+          : (_startupHold || _initializing || _pending)
+              ? const CinematicSplash()
+              : _validationFailed
+                  ? Scaffold(body: Center(child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Sesi belum dapat diverifikasi.'),
+                        TextButton(onPressed: _validate, child: const Text('Coba lagi')),
+                      ],
+                    )))
+                  : loggedIn ? const MainScreen() : LoginPage(onLoginSuccess: () {}),
     );
   }
 }
@@ -121,6 +197,8 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
   int _unreadNotifications = 0;
+  Timer? _notificationTimer;
+  bool _countLoading = false;
 
   final PageStorageBucket _bucket = PageStorageBucket();
 
@@ -128,12 +206,24 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     _loadUnreadCount();
+    _notificationTimer = Timer.periodic(const Duration(seconds: 30), (_) => _loadUnreadCount());
+  }
+
+  @override
+  void dispose() {
+    _notificationTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadUnreadCount() async {
-    // Will load from NotifikasiService on first open
-    // Using 0 default; header badge refreshes when notification tab visited
-    setState(() => _unreadNotifications = 0);
+    if (_countLoading) return;
+    _countLoading = true;
+    try {
+      final count = await NotifikasiService.getUnreadCount();
+      if (mounted) setState(() => _unreadNotifications = count);
+    } catch (_) {
+      // Preserve last confirmed count; retry on next refresh.
+    } finally { _countLoading = false; }
   }
 
   void _navigateToTab(int index) {
@@ -142,17 +232,22 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
-  void _openNotifications() {
-    Navigator.push<void>(
+  Future<void> _openNotifications() async {
+    await Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (_) => NotifikasiPage(
           showHeader: true,
+          onModuleTap: (type) {
+            Navigator.pop(context);
+            _navigateToTab(type == 'tugas' ? 1 : type == 'dokumen' ? 2 : 3);
+          },
           onSettingsTap: () => _openSettings(),
-          onProfileTap: () => _navigateToTab(6),
+          onProfileTap: () { Navigator.pop(context); _navigateToTab(6); },
         ),
       ),
     );
+    if (mounted) await _loadUnreadCount();
   }
 
   void _openSettings() {

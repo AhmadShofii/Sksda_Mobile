@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../storage/auth_storage.dart';
+import '../config/api_config.dart';
 import 'api_exceptions.dart';
 
 class ApiClient {
@@ -26,13 +27,35 @@ class ApiClient {
     }
 
     if (extraHeaders != null) {
-      headers.addAll(extraHeaders);
+      for (final entry in extraHeaders.entries) {
+        if (entry.key.toLowerCase() != 'authorization') {
+          headers[entry.key] = entry.value;
+        }
+      }
     }
 
     return headers;
   }
 
-  static dynamic _handleResponse(http.Response response) {
+  static Future<http.Response> _send(
+    String method, Uri uri, {
+    required Map<String, String> headers,
+    String? body,
+  }) async {
+    ApiConfig.validateRequestUrl(uri.toString());
+    final client = http.Client();
+    try {
+      final request = http.Request(method, uri)
+        ..followRedirects = false
+        ..headers.addAll(headers);
+      if (body != null) request.body = body;
+      return await http.Response.fromStream(await client.send(request));
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<dynamic> _handleResponse(http.Response response, int generation) async {
     dynamic body;
     try {
       body = jsonDecode(response.body);
@@ -51,7 +74,7 @@ class ApiClient {
         : 'Terjadi kesalahan (HTTP $statusCode)';
 
     if (statusCode == 401) {
-      AuthStorage.clearSession();
+      await AuthStorage.clearSessionIfCurrent(generation);
       throw SessionExpiredException(message);
     }
 
@@ -72,16 +95,16 @@ class ApiClient {
     Map<String, String>? headers,
   }) async {
     try {
-      Uri uri = Uri.parse(url);
+      final generation = AuthStorage.generation;
+      Uri uri = ApiConfig.validateRequestUrl(url);
       if (queryParams != null && queryParams.isNotEmpty) {
         uri = uri.replace(queryParameters: queryParams);
       }
 
-      final response = await http
-          .get(uri, headers: _buildHeaders(extraHeaders: headers))
+      final response = await _send('GET', uri, headers: _buildHeaders(extraHeaders: headers))
           .timeout(defaultTimeout);
 
-      return _handleResponse(response);
+      return await _handleResponse(response, generation);
     } on TimeoutException {
       throw ApiException(
         'Koneksi timeout. Silakan periksa jaringan server backend.',
@@ -99,16 +122,15 @@ class ApiClient {
     Map<String, String>? headers,
   }) async {
     try {
-      final uri = Uri.parse(url);
-      final response = await http
-          .post(
-            uri,
+      final generation = AuthStorage.generation;
+      final uri = ApiConfig.validateRequestUrl(url);
+      final response = await _send('POST', uri,
             headers: _buildHeaders(extraHeaders: headers),
             body: body != null ? jsonEncode(body) : null,
           )
           .timeout(defaultTimeout);
 
-      return _handleResponse(response);
+      return await _handleResponse(response, generation);
     } on TimeoutException {
       throw ApiException('Koneksi timeout.');
     } on ApiException {
@@ -124,16 +146,15 @@ class ApiClient {
     Map<String, String>? headers,
   }) async {
     try {
-      final uri = Uri.parse(url);
-      final response = await http
-          .put(
-            uri,
+      final generation = AuthStorage.generation;
+      final uri = ApiConfig.validateRequestUrl(url);
+      final response = await _send('PUT', uri,
             headers: _buildHeaders(extraHeaders: headers),
             body: body != null ? jsonEncode(body) : null,
           )
           .timeout(defaultTimeout);
 
-      return _handleResponse(response);
+      return await _handleResponse(response, generation);
     } on TimeoutException {
       throw ApiException('Koneksi timeout.');
     } on ApiException {
@@ -149,16 +170,15 @@ class ApiClient {
     Map<String, String>? headers,
   }) async {
     try {
-      final uri = Uri.parse(url);
-      final response = await http
-          .patch(
-            uri,
+      final generation = AuthStorage.generation;
+      final uri = ApiConfig.validateRequestUrl(url);
+      final response = await _send('PATCH', uri,
             headers: _buildHeaders(extraHeaders: headers),
             body: body != null ? jsonEncode(body) : null,
           )
           .timeout(defaultTimeout);
 
-      return _handleResponse(response);
+      return await _handleResponse(response, generation);
     } on TimeoutException {
       throw ApiException('Koneksi timeout.');
     } on ApiException {
@@ -173,12 +193,12 @@ class ApiClient {
     Map<String, String>? headers,
   }) async {
     try {
-      final uri = Uri.parse(url);
-      final response = await http
-          .delete(uri, headers: _buildHeaders(extraHeaders: headers))
+      final generation = AuthStorage.generation;
+      final uri = ApiConfig.validateRequestUrl(url);
+      final response = await _send('DELETE', uri, headers: _buildHeaders(extraHeaders: headers))
           .timeout(defaultTimeout);
 
-      return _handleResponse(response);
+      return await _handleResponse(response, generation);
     } on TimeoutException {
       throw ApiException('Koneksi timeout.');
     } on ApiException {
@@ -197,8 +217,10 @@ class ApiClient {
     Map<String, String>? extraHeaders,
   }) async {
     try {
-      final uri = Uri.parse(url);
-      final request = http.MultipartRequest('POST', uri);
+      final generation = AuthStorage.generation;
+      final uri = ApiConfig.validateRequestUrl(url);
+      final request = http.MultipartRequest('POST', uri)
+        ..followRedirects = false;
 
       // Add auth headers
       final headers = _buildHeaders(extraHeaders: extraHeaders, isJson: false);
@@ -217,12 +239,17 @@ class ApiClient {
       );
       request.files.add(multipartFile);
 
-      final streamedResponse = await request.send().timeout(
-        const Duration(seconds: 45),
-      );
-      final response = await http.Response.fromStream(streamedResponse);
+      final client = http.Client();
+      late final http.Response response;
+      try {
+        response = await client.send(request)
+            .then(http.Response.fromStream)
+            .timeout(const Duration(seconds: 45));
+      } finally {
+        client.close();
+      }
 
-      return _handleResponse(response);
+      return await _handleResponse(response, generation);
     } on TimeoutException {
       throw ApiException(
         'Upload file timeout. Ukuran file mungkin terlalu besar.',
@@ -236,9 +263,9 @@ class ApiClient {
 
   static Future<Uint8List> downloadBytes(String url) async {
     try {
-      final uri = Uri.parse(url);
-      final response = await http
-          .get(uri, headers: _buildHeaders(isJson: false))
+      final generation = AuthStorage.generation;
+      final uri = ApiConfig.validateRequestUrl(url);
+      final response = await _send('GET', uri, headers: _buildHeaders(isJson: false))
           .timeout(const Duration(seconds: 45));
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -246,7 +273,7 @@ class ApiClient {
       }
 
       if (response.statusCode == 401) {
-        AuthStorage.clearSession();
+        await AuthStorage.clearSessionIfCurrent(generation);
         throw SessionExpiredException();
       }
 

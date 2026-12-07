@@ -20,6 +20,22 @@ class _SuratPageState extends State<SuratPage>
   List<SuratItem> _suratMasukList = [];
   List<SuratItem> _suratKeluarList = [];
   bool _isLoading = true;
+  bool _error = false;
+  List<SuratItem> _drafts = [];
+  List<SuratItem> _arsip = [];
+  DateTime? _date;
+  int _page = 0;
+  static const _pageSize = 10;
+  List<SuratItem> get _visible {
+    final rows = [_suratMasukList, _suratKeluarList, _drafts, _arsip][_tabController.index];
+    final q = _searchController.text.trim().toLowerCase();
+    return rows.where((s) => '${s.nomor} ${s.perihal} ${s.pihak}'.toLowerCase().contains(q)
+      && (_selectedSifat == 'Semua Sifat' || s.klasifikasi.toLowerCase() == _selectedSifat.toLowerCase())
+      && (_selectedStatus == 'Semua Status' || s.status.toLowerCase() == _selectedStatus.toLowerCase())
+      && (_date == null || s.tanggal.startsWith(_date!.toIso8601String().substring(0, 10)))).toList();
+  }
+  void _tabChanged() { if (mounted) setState(() { _page = 0; _selectedStatus = 'Semua Status'; }); }
+
 
   final _searchController = TextEditingController();
   String _selectedSifat = 'Semua Sifat';
@@ -29,6 +45,7 @@ class _SuratPageState extends State<SuratPage>
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
+    _tabController.addListener(_tabChanged);
     _loadSurat();
   }
 
@@ -40,15 +57,14 @@ class _SuratPageState extends State<SuratPage>
   }
 
   Future<void> _loadSurat() async {
-    setState(() => _isLoading = true);
-    final masuk = await SuratService.getSuratMasuk();
-    final keluar = await SuratService.getSuratKeluar();
-    if (mounted) {
-      setState(() {
-        _suratMasukList = masuk;
-        _suratKeluarList = keluar;
-        _isLoading = false;
-      });
+    setState(() { _isLoading = true; _error = false; _page = 0; });
+    try {
+      final rows = await Future.wait([SuratService.getSuratMasuk(), SuratService.getSuratKeluar(), SuratService.getDrafts(), SuratService.getArsip()]);
+      if (mounted) setState(() { _suratMasukList = rows[0]; _suratKeluarList = rows[1]; _drafts = rows[2]; _arsip = rows[3]; });
+    } catch (_) {
+      if (mounted) setState(() => _error = true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -61,11 +77,16 @@ class _SuratPageState extends State<SuratPage>
     );
   }
 
-  void _openPreview(SuratItem item) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => PreviewSuratPage(surat: item)),
-    );
+  Future<void> _openPreview(SuratItem item) async {
+    try {
+      final detail = await SuratService.getDetail(item);
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => item.jenis == 'draft'
+        ? BuatSuratPage(draft: detail, onSuccess: _loadSurat)
+        : PreviewSuratPage(surat: detail)));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Detail surat gagal dimuat.')));
+    }
   }
 
   @override
@@ -145,7 +166,7 @@ class _SuratPageState extends State<SuratPage>
               ),
               child: TextField(
                 controller: _searchController,
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) => setState(() => _page = 0),
                 decoration: const InputDecoration(
                   hintText: 'Cari surat, disposisi, atau dokumen...',
                   hintStyle: TextStyle(fontSize: 12, color: AppColors.textGrey),
@@ -199,7 +220,7 @@ class _SuratPageState extends State<SuratPage>
                           ),
                         ],
                         onChanged: (val) {
-                          if (val != null) setState(() => _selectedSifat = val);
+                          if (val != null) setState(() { _selectedSifat = val; _page = 0; });
                         },
                       ),
                     ),
@@ -233,34 +254,24 @@ class _SuratPageState extends State<SuratPage>
                             child: Text('Diterima'),
                           ),
                           DropdownMenuItem(
-                            value: 'Diproses',
-                            child: Text('Diproses'),
+                            value: 'Didisposisikan',
+                            child: Text('Didisposisikan'),
                           ),
                         ],
                         onChanged: (val) {
                           if (val != null)
-                            setState(() => _selectedStatus = val);
+                            setState(() { _selectedStatus = val; _page = 0; });
                         },
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(
-                  height: 38,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: const Center(
-                    child: Text(
-                      'mm/dd/yyyy',
-                      style: TextStyle(fontSize: 11, color: AppColors.textGrey),
-                    ),
-                  ),
-                ),
+                IconButton(tooltip: 'Filter tanggal', icon: Icon(_date == null ? Icons.calendar_today : Icons.event_available), onPressed: () async {
+                  if (_date != null) { setState(() { _date = null; _page = 0; }); return; }
+                  final date = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2100));
+                  if (mounted && date != null) setState(() { _date = date; _page = 0; });
+                }),
               ],
             ),
             const SizedBox(height: 16),
@@ -275,54 +286,24 @@ class _SuratPageState extends State<SuratPage>
                   ),
                 ),
               )
+            else if (_error)
+              TextButton(onPressed: _loadSurat, child: const Text('Gagal memuat surat. Coba lagi'))
+            else if (_visible.isEmpty)
+              const Center(child: Text('Tidak ada surat.'))
             else
-              ..._suratMasukList.map((s) => _buildSuratCard(s)),
+              ..._visible.skip(_page * _pageSize).take(_pageSize).map((s) => _buildSuratCard(s)),
 
             const SizedBox(height: 16),
 
-            // PAGINATION FOOTER
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Menampilkan 1-3 dari 45 surat',
-                  style: TextStyle(fontSize: 11, color: AppColors.textGrey),
-                ),
-                Row(
-                  children: [
-                    Container(
-                      height: 32,
-                      width: 32,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: const Icon(
-                        Icons.chevron_left,
-                        size: 18,
-                        color: AppColors.textGrey,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      height: 32,
-                      width: 32,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: const Icon(
-                        Icons.chevron_right,
-                        size: 18,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            if (!_isLoading && !_error) ...[
+              Text('Total hasil dimuat: ${_visible.length} surat'),
+              if (_date != null) Text('Tanggal: ${_date!.toIso8601String().substring(0, 10)}'),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton(onPressed: _page > 0 ? () => setState(() => _page--) : null, icon: const Icon(Icons.chevron_left)),
+                Text('Halaman ${_page + 1}'),
+                IconButton(onPressed: (_page + 1) * _pageSize < _visible.length ? () => setState(() => _page++) : null, icon: const Icon(Icons.chevron_right)),
+              ]),
+            ],
             const SizedBox(height: 25),
           ],
         ),

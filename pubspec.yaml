@@ -1,4 +1,4 @@
-﻿name: eoffice_sksda_mobile
+name: eoffice_sksda_mobile
 description: "A new Flutter project."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -35,8 +35,11 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   http: ^1.2.2
+  file_picker: ^10.3.0
   shared_preferences: ^2.3.2
   intl: ^0.19.0
+  crypto: ^3.0.6
+  pdfrx: ^2.0.0
 
 dev_dependencies:
   flutter_test:

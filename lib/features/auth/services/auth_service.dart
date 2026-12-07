@@ -97,16 +97,82 @@ class AuthService {
     );
   }
 
-  static Future<void> logout() async {
+  static Future<Map<String, dynamic>> requestMobileOtp({required String email}) async {
+    final response = await ApiClient.post(ApiConfig.mobileForgotPassword,
+      body: {'email': email.trim().toLowerCase()});
+    if (response is Map && response['status'] == true) {
+      return Map<String, dynamic>.from(response);
+    }
+    throw ApiException('Respons server tidak valid.');
+  }
+
+  static Future<String> verifyMobileOtp({required String email, required String otp}) async {
+    final response = await ApiClient.post(ApiConfig.mobileVerifyOtp,
+      body: {'email': email.trim().toLowerCase(), 'otp': otp.trim()});
+    if (response is Map && response['status'] == true &&
+        response['data'] is Map &&
+        (response['data']['reset_token'] ?? '').toString().isNotEmpty) {
+      return response['data']['reset_token'].toString();
+    }
+    throw ApiException(response is Map
+      ? (response['message'] ?? 'OTP tidak valid.').toString()
+      : 'Respons server tidak valid.');
+  }
+
+  static Future<void> resetMobilePassword({
+    required String resetToken,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    final response = await ApiClient.post(ApiConfig.mobileResetPassword,
+      body: {'reset_token': resetToken, 'new_password': newPassword,
+        'confirm_password': confirmPassword});
+    if (response is Map && response['status'] == true) return;
+    throw ApiException(response is Map
+      ? (response['message'] ?? 'Reset password gagal.').toString()
+      : 'Respons server tidak valid.');
+  }
+
+  static Future<void> validateRestoredSession() async {
+    final generation = AuthStorage.generation;
+    final user = AuthStorage.currentUser;
+    if (user == null) return;
+    try {
+      final response = await ApiClient.get(ApiConfig.profil);
+      if (generation != AuthStorage.generation) return;
+      if (response is! Map || response['status'] != true || response['data'] is! Map) {
+        throw ApiException('Validasi sesi belum berhasil.');
+      }
+      final data = Map<String, dynamic>.from(response['data'] as Map);
+      final verified = UserModel.fromJson(data);
+      if (verified.id != user.id || verified.role != 'staf' ||
+          data['status'].toString() != '1') {
+        await AuthStorage.clearSessionIfCurrent(generation);
+        return;
+      }
+      await AuthStorage.updateUserIfCurrent(generation, verified);
+    } on SessionExpiredException {
+      await AuthStorage.clearSessionIfCurrent(generation);
+    } on ForbiddenException {
+      await AuthStorage.clearSessionIfCurrent(generation);
+    }
+  }
+
+  // True means server acknowledged logout, not independently verified revocation.
+  static Future<bool> logout() async {
+    final generation = AuthStorage.generation;
+    var acknowledged = false;
     try {
       if (AuthStorage.token != null) {
-        await ApiClient.post(ApiConfig.logout);
+        final response = await ApiClient.post(ApiConfig.logout);
+        acknowledged = response is Map && response['status'] == true;
       }
     } catch (_) {
       // Ignore network errors on logout to allow local wipe
     } finally {
-      await AuthStorage.clearSession();
+      await AuthStorage.clearSessionIfCurrent(generation);
     }
+    return acknowledged;
   }
 
   static Future<List<ResortOption>> getPublicResorts() async {

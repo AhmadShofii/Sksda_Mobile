@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../tugas/models/tugas_model.dart';
-import '../../tugas/services/tugas_service.dart';
-import '../../disposisi/services/disposisi_service.dart';
+import '../../../core/storage/auth_storage.dart';
 import '../services/dashboard_service.dart';
+import '../../m78/module_pages.dart';
 
 class DashboardPage extends StatefulWidget {
   final Function(TugasItem) onTaskTap;
@@ -30,7 +30,10 @@ class _DashboardPageState extends State<DashboardPage> {
   );
   List<DashboardRecentDisposisi> _recentDisposisi = [];
   List<TugasItem> _tasks = [];
+  List<String> _agenda = [];
   bool _isLoading = true;
+  bool _failed = false;
+  int _request = 0;
 
   @override
   void initState() {
@@ -40,21 +43,23 @@ class _DashboardPageState extends State<DashboardPage> {
 
   Future<void> _loadData() async {
     if (!mounted) return;
-    setState(() => _isLoading = true);
+    final request = ++_request;
+    final generation = AuthStorage.generation;
+    bool current() => mounted && request == _request && generation == AuthStorage.generation;
+    setState(() { _isLoading = true; _failed = false; });
 
     try {
-      final tasks = await TugasService.getTugasList();
-      final disposisi = await DisposisiService.getDisposisiList();
-
-      if (!mounted) return;
+      final data = await DashboardService.load();
+      if (!current()) return;
       setState(() {
-        _tasks = tasks;
-        _summary = DashboardService.calculateSummary(tasks, disposisi);
-        _recentDisposisi = DashboardService.calculateRecentDisposisi(disposisi);
+        _tasks = data.tasks;
+        _agenda = data.agenda;
+        _summary = data.summary;
+        _recentDisposisi = data.recent;
       });
-    } catch (e) {
-      debugPrint('Dashboard API error: $e');
-      if (mounted) {
+    } catch (_) {
+      if (current()) {
+        setState(() => _failed = true);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Gagal memuat dashboard. Periksa koneksi API.'),
@@ -62,20 +67,24 @@ class _DashboardPageState extends State<DashboardPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (current()) setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    if (_failed) return Center(child: TextButton(onPressed: _loadData, child: const Text('Gagal memuat dashboard. Coba lagi')));
     final recentDisposisi = _recentDisposisi;
 
     return RefreshIndicator(
       color: AppColors.primaryBlue,
       onRefresh: _loadData,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         children: [
+          Wrap(spacing:8,children:[for(final patrol in [false,true]) OutlinedButton.icon(onPressed:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>ModulePage(patrol:patrol))),icon:Icon(patrol?Icons.assignment:Icons.calendar_month),label:Text(patrol?'Laporan Patroli':'Jadwal'))]),
           // SEARCH BAR
           Container(
             decoration: BoxDecoration(
@@ -153,7 +162,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 child: _buildStatCard(
                   title: 'DISPOSISI BARU',
                   count: '${_summary.disposisiBaru}',
-                  subtext: '✉️ Belum dibaca',
+                  subtext: 'Menunggu tindak lanjut',
                   icon: Icons.mail_outline,
                   iconColor: const Color(0xFF6366F1),
                   iconBg: const Color(0xFFEEF2FF),
@@ -221,7 +230,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
                 if (_tasks.isEmpty)
                   const Text(
-                    'Belum ada tugas yang ditampilkan.',
+                    'Tidak ada tugas dengan deadline hari ini.',
                     style: TextStyle(fontSize: 12, color: AppColors.textGrey),
                   )
                 else
@@ -235,7 +244,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       )
                       .take(2)
                       .map((t) {
-                        final urgent = t.prioritas.toUpperCase() == 'MENDESAK';
+                        final urgent = t.prioritas.toUpperCase() == 'TINGGI';
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 12),
                           child: _buildPriorityCard(
@@ -259,6 +268,24 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
           const SizedBox(height: 20),
 
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Agenda Pribadi Hari Ini', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  if (_agenda.isEmpty) const Text('Tidak ada agenda pribadi hari ini.'),
+                  ..._agenda.map((item) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(item),
+                  )),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
           // DISPOSISI TERBARU SECTION
           Container(
             padding: const EdgeInsets.all(16),

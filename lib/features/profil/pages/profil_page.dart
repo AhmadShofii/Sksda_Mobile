@@ -16,6 +16,8 @@ class ProfilPage extends StatefulWidget {
 class _ProfilPageState extends State<ProfilPage> {
   ProfilPegawai? _profil;
   bool _isLoading = true;
+  bool _failed = false;
+  int _request = 0;
 
   @override
   void initState() {
@@ -24,13 +26,13 @@ class _ProfilPageState extends State<ProfilPage> {
   }
 
   Future<void> _loadProfile() async {
-    setState(() => _isLoading = true);
-    final data = await ProfilService.getProfile();
-    if (mounted) {
-      setState(() {
-        _profil = data;
-        _isLoading = false;
-      });
+    final request = ++_request;
+    setState(() { _isLoading = true; _failed = false; });
+    try {
+      final data = await ProfilService.getProfile();
+      if (mounted && request == _request) setState(() { _profil = data; _isLoading = false; });
+    } catch (_) {
+      if (mounted && request == _request) setState(() { _profil = null; _failed = true; _isLoading = false; });
     }
   }
 
@@ -217,6 +219,8 @@ class _ProfilPageState extends State<ProfilPage> {
   @override
   Widget build(BuildContext context) {
     final p = _profil;
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    if (_failed || p == null) return Center(child: TextButton(onPressed: _loadProfile, child: const Text('Gagal memuat profil. Coba lagi')));
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -337,7 +341,7 @@ class _ProfilPageState extends State<ProfilPage> {
                   const SizedBox(height: 14),
 
                   Text(
-                    p?.nama ?? 'Ahmad Susanto, S.Hut.',
+                    p.nama.isEmpty ? 'Tidak tersedia' : p.nama,
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -346,7 +350,7 @@ class _ProfilPageState extends State<ProfilPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    p?.nip ?? 'NIP. 19850412 201012 1 003',
+                    p.nip.isEmpty ? 'Tidak tersedia' : p.nip,
                     style: const TextStyle(
                       fontSize: 11,
                       color: AppColors.textGrey,
@@ -493,7 +497,7 @@ class _ProfilPageState extends State<ProfilPage> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          p?.jabatan ?? 'Pengendali Ekosistem Hutan Ahli Muda',
+                          p.jabatan.isEmpty ? 'Tidak tersedia' : p.jabatan,
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -526,7 +530,7 @@ class _ProfilPageState extends State<ProfilPage> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          p?.seksiUnit ?? 'Seksi Konservasi Wilayah II',
+                          p.seksiUnit.isEmpty ? 'Tidak tersedia' : p.seksiUnit,
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -561,7 +565,7 @@ class _ProfilPageState extends State<ProfilPage> {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                p?.golonganRuang ?? 'Penata (III/c)',
+                                p.golonganRuang.isEmpty ? 'Tidak tersedia' : p.golonganRuang,
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
@@ -602,7 +606,7 @@ class _ProfilPageState extends State<ProfilPage> {
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  p?.statusKepegawaian ?? 'PNS Aktif',
+                                  p.statusKepegawaian.isEmpty ? 'Tidak tersedia' : p.statusKepegawaian,
                                   style: const TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
@@ -670,7 +674,7 @@ class _ProfilPageState extends State<ProfilPage> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        p?.email ?? 'ahmad.susanto@menlhk.go.id',
+                        p.email.isEmpty ? 'Tidak tersedia' : p.email,
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.textDark,
@@ -698,7 +702,7 @@ class _ProfilPageState extends State<ProfilPage> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        p?.telepon ?? '+62 812 3456 7890',
+                        p.telepon.isEmpty ? 'Tidak tersedia' : p.telepon,
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.textDark,
@@ -754,7 +758,7 @@ class _ProfilPageState extends State<ProfilPage> {
                           child: Column(
                             children: [
                               Text(
-                                '${p?.tugasSelesai ?? 0}',
+                                'Tidak tersedia',
                                 style: const TextStyle(
                                   fontSize: 26,
                                   fontWeight: FontWeight.bold,
@@ -784,7 +788,7 @@ class _ProfilPageState extends State<ProfilPage> {
                           child: Column(
                             children: [
                               Text(
-                                '${p?.disposisiMasuk ?? 0}',
+                                'Tidak tersedia',
                                 style: const TextStyle(
                                   fontSize: 26,
                                   fontWeight: FontWeight.bold,

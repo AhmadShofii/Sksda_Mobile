@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/surat_model.dart';
 import '../services/surat_service.dart';
@@ -6,8 +7,9 @@ import 'preview_surat_page.dart';
 
 class BuatSuratPage extends StatefulWidget {
   final VoidCallback onSuccess;
+  final SuratItem? draft;
 
-  const BuatSuratPage({super.key, required this.onSuccess});
+  const BuatSuratPage({super.key, required this.onSuccess, this.draft});
 
   @override
   State<BuatSuratPage> createState() => _BuatSuratPageState();
@@ -24,6 +26,50 @@ class _BuatSuratPageState extends State<BuatSuratPage> {
   final _isiController = TextEditingController();
 
   bool _isLoading = false;
+  int? _draftId;
+  late String _agenda;
+  PlatformFile? _pendingFile;
+  bool _removeFile = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.draft;
+    _draftId = d?.id;
+    _agenda = d?.noAgenda ?? 'SK-${DateTime.now().microsecondsSinceEpoch}';
+    if (d != null) {
+      _nomorController.text = d.nomor;
+      _tanggalController.text = d.tanggal;
+      _penerimaController.text = d.pihak;
+      _perihalController.text = d.perihal;
+      _isiController.text = d.isi ?? '';
+      if (d.filePath?.isNotEmpty == true) {
+        _attachedFileName = 'Lampiran tersimpan';
+        _attachedFileSize = '';
+      }
+    }
+  }
+
+  Future<void> _pickFile() async {
+    if (_isLoading) return;
+    try {
+      final result = await FilePicker.platform.pickFiles(type: FileType.custom,
+        allowedExtensions: ['pdf', 'docx', 'jpg', 'jpeg', 'png'], withData: true);
+      if (!mounted || result == null) return;
+      final file = result.files.single;
+      if (file.bytes == null || file.size == 0 || file.size > 10 * 1024 * 1024) {
+        throw Exception('Lampiran tidak valid atau melebihi 10 MB.');
+      }
+      setState(() {
+        _pendingFile = file;
+        _removeFile = false;
+        _attachedFileName = file.name;
+        _attachedFileSize = '${file.size} byte';
+      });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal memilih lampiran.')));
+    }
+  }
   String? _attachedFileName;
   String? _attachedFileSize;
 
@@ -37,104 +83,58 @@ class _BuatSuratPageState extends State<BuatSuratPage> {
     super.dispose();
   }
 
-  Future<void> _handleSave({bool isDraft = false}) async {
-    if (!_formKey.currentState!.validate()) return;
-
+  Future<void> _handleSave({bool isDraft = false, bool preview = false}) async {
+    if (_isLoading) return;
+    if (!isDraft && !_formKey.currentState!.validate()) return;
+    if (!isDraft && (_nomorController.text.trim().isEmpty || _isiController.text.trim().isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nomor dan isi surat wajib diisi.')));
+      return;
+    }
     setState(() => _isLoading = true);
-
     try {
-      final now = DateTime.now();
-      final noAgenda =
-          'SK-${now.year}-${now.millisecondsSinceEpoch.toString().substring(8)}';
-      final noSurat = _nomorController.text.trim().isNotEmpty
-          ? _nomorController.text.trim()
-          : 'B-${now.day}/K.02/TU/${now.month}/${now.year}';
-
-      final created = await SuratService.createSuratKeluar(
-        noAgenda: noAgenda,
-        noSurat: noSurat,
-        tanggal: _tanggalController.text.trim(),
-        tujuan: _penerimaController.text.trim(),
-        perihal: _perihalController.text.trim(),
-        klasifikasi: 'Biasa',
-      );
-
+      final saved = await SuratService.saveDraft({
+        'no_agenda': _agenda,
+        'no_surat': _nomorController.text.trim(),
+        'tanggal': _tanggalController.text.trim(),
+        'tujuan': _penerimaController.text.trim(),
+        'perihal': _perihalController.text.trim(),
+        'isi_surat': _isiController.text.trim(),
+      }, id: _draftId);
+      _draftId = saved.id;
+      final file = _pendingFile;
+      if (file != null) {
+        await SuratService.uploadDraftFile(saved.id, file.name, file.bytes!);
+        _pendingFile = null;
+      } else if (_removeFile) {
+        await SuratService.removeDraftFile(saved.id);
+        _removeFile = false;
+      }
       if (!mounted) return;
       widget.onSuccess();
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isDraft
-                ? 'Draft surat berhasil disimpan.'
-                : 'Surat keluar berhasil diajukan!',
-          ),
-          backgroundColor: AppColors.green,
-        ),
-      );
-
-      if (!isDraft) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => PreviewSuratPage(surat: created)),
-        );
+      if (preview) {
+        final detail = await SuratService.getDraft(saved.id);
+        if (!mounted) return;
+        final submitted = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => PreviewSuratPage(surat: detail)));
+        if (!mounted) return;
+        if (submitted == true) {
+          widget.onSuccess();
+          Navigator.pop(context);
+        }
       } else {
+        if (!isDraft) await SuratService.finalizeDraft(saved.id);
+        if (!mounted) return;
+        widget.onSuccess();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(isDraft ? 'Draft tersimpan.' : 'Surat diajukan.')));
         Navigator.pop(context);
       }
-    } catch (e) {
-      if (!mounted) return;
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text(
-            'Gagal Menyimpan Surat',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-          ),
-          content: Text(
-            e.toString().replaceAll('Exception: ', ''),
-            style: const TextStyle(fontSize: 13),
-          ),
-          actions: [
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryBlue,
-              ),
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Operasi belum terkonfirmasi. Periksa daftar draft/surat sebelum mengulang.')));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  void _openPreview() {
-    final draftItem = SuratItem(
-      id: 99,
-      nomor: _nomorController.text.isNotEmpty
-          ? _nomorController.text
-          : 'S.123/BKSDA-JT/2026',
-      noAgenda: 'DRAFT-01',
-      perihal: _perihalController.text.isNotEmpty
-          ? _perihalController.text
-          : 'Undangan Rapat Koordinasi Pengelolaan Kawasan Konservasi',
-      pihak: _penerimaController.text.isNotEmpty
-          ? _penerimaController.text
-          : 'Kepala Dinas Lingkungan Hidup Provinsi Jawa Tengah',
-      klasifikasi: 'Biasa',
-      tanggal: _tanggalController.text,
-      jenis: 'keluar',
-      status: 'Draft',
-      isi: _isiController.text,
-    );
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => PreviewSuratPage(surat: draftItem)),
-    );
-  }
+  void _openPreview() => _handleSave(isDraft: true, preview: true);
 
   @override
   Widget build(BuildContext context) {
@@ -534,7 +534,7 @@ class _BuatSuratPageState extends State<BuatSuratPage> {
                   const SizedBox(height: 14),
 
                   // DASHED UPLOAD ZONE
-                  Container(
+                  InkWell(onTap: _isLoading ? null : _pickFile, child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     decoration: BoxDecoration(
@@ -558,7 +558,7 @@ class _BuatSuratPageState extends State<BuatSuratPage> {
                         ),
                         SizedBox(height: 8),
                         Text(
-                          'Klik atau seret file ke sini',
+                          'Klik untuk memilih file',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -575,6 +575,7 @@ class _BuatSuratPageState extends State<BuatSuratPage> {
                         ),
                       ],
                     ),
+                  ),
                   ),
                   const SizedBox(height: 12),
 
@@ -636,6 +637,8 @@ class _BuatSuratPageState extends State<BuatSuratPage> {
                             ),
                             onPressed: () {
                               setState(() {
+                                _pendingFile = null;
+                                _removeFile = _draftId != null;
                                 _attachedFileName = null;
                                 _attachedFileSize = null;
                               });
@@ -688,7 +691,7 @@ class _BuatSuratPageState extends State<BuatSuratPage> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-                onPressed: _openPreview,
+                onPressed: _isLoading ? null : _openPreview,
                 icon: const Icon(
                   Icons.remove_red_eye_outlined,
                   size: 16,
