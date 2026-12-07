@@ -28,7 +28,7 @@ class UserModel {
       username: (json['username'] ?? '').toString(),
       email: json['email']?.toString(),
       noWhatsapp: (json['no_whatsapp'] ?? json['telepon'])?.toString(),
-      role: (json['role'] ?? 'staf').toString(),
+      role: (json['role'] ?? '').toString(),
       jabatan: (json['jabatan'] ?? 'Staf').toString(),
       resortId: json['resort_id'] != null
           ? (json['resort_id'] is int

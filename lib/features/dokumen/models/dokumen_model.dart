@@ -24,13 +24,13 @@ class DokumenItem {
       id: json['id'] is int
           ? json['id']
           : int.tryParse(json['id']?.toString() ?? '') ?? 0,
-      judul: json['judul']?.toString() ?? '',
-      kode: json['kode']?.toString() ?? '',
+      judul: json['nama']?.toString() ?? '',
+      kode: json['nomor']?.toString() ?? '',
       tanggal: json['tanggal']?.toString() ?? '',
       kategori: json['kategori']?.toString() ?? 'Laporan',
-      status: json['status']?.toString() ?? 'Draft',
+      status: (json['status'] as Map)['text'].toString(),
       aksi: json['aksi']?.toString() ?? 'Lihat >',
-      filePath: json['file_path']?.toString(),
+      filePath: json['adaFile'] == true ? json['fileNama']?.toString() : null,
     );
   }
 }

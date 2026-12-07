@@ -221,11 +221,29 @@ class _DetailDisposisiPageState extends State<DetailDisposisiPage> {
     );
   }
 
+  Future<void> _showTimeline() async {
+    try {
+      final rows = await DisposisiService.getTimeline(_item.id);
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (context) => AlertDialog(
+        title: const Text('Riwayat disposisi'),
+        content: SizedBox(width: 360, child: rows.isEmpty ? const Text('Belum ada riwayat.') : ListView(shrinkWrap: true, children: rows.map((row) => ListTile(
+          title: Text('${row['aktivitas'] ?? ''}'),
+          subtitle: Text([row['created_at'], row['user_name'], row['deskripsi'], row['catatan']].where((v) => v != null && v.toString().isNotEmpty).join('\n')),
+        )).toList())),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Tutup'))],
+      ));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Riwayat gagal dimuat.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        actions: [IconButton(tooltip: 'Riwayat disposisi', icon: const Icon(Icons.history), onPressed: _showTimeline)],
         titleSpacing: 0,
         backgroundColor: Colors.white,
         elevation: 0,

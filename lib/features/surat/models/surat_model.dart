@@ -10,6 +10,8 @@ class SuratItem {
   final String status; // 'diterima', 'proses', 'terkirim', 'draft'
   final String? filePath;
   final String? isi;
+  final String? createdAt;
+  final String? updatedAt;
 
   SuratItem({
     required this.id,
@@ -23,6 +25,8 @@ class SuratItem {
     required this.status,
     this.filePath,
     this.isi,
+    this.createdAt,
+    this.updatedAt,
   });
 
   factory SuratItem.fromJson(
@@ -30,10 +34,10 @@ class SuratItem {
     required String jenis,
   }) {
     final noSurat =
-        json['no_surat']?.toString() ?? 'S.${json['id']}/BKSDA/2026';
-    final noAgenda = json['no_agenda']?.toString() ?? '${json['id']}';
+        json['no_surat']?.toString() ?? '';
+    final noAgenda = json['no_agenda']?.toString() ?? '';
     final perihal = json['perihal']?.toString() ?? '';
-    final pihak = (json['pengirim'] ?? json['tujuan'] ?? json['instansi'] ?? '')
+    final pihak = (json['pengirim'] ?? json['asal'] ?? json['tujuan'] ?? json['instansi'] ?? '')
         .toString();
     final klasifikasi = (json['klasifikasi'] ?? 'Biasa').toString();
     final tanggal = json['tanggal']?.toString() ?? '';
@@ -50,12 +54,14 @@ class SuratItem {
       tanggal: tanggal,
       jenis: jenis,
       status: jenis == 'masuk'
-          ? (json['disposisi_count'] != null && json['disposisi_count'] > 0
+          ? (json['is_locked'] == true || (int.tryParse(json['disposisi_count']?.toString() ?? '') ?? 0) > 0
                 ? 'Didisposisikan'
                 : 'Diterima')
-          : (json['file_path'] != null ? 'Terkirim' : 'Draft'),
+          : (jenis == 'draft' ? 'Draft' : (json['status'] ?? json['workflow_status'] ?? 'Surat Keluar').toString()),
       filePath: json['file_path']?.toString(),
-      isi: json['isi']?.toString(),
+      createdAt: json['created_at']?.toString(),
+      updatedAt: json['updated_at']?.toString(),
+      isi: (json['isi_surat'] ?? json['isi'])?.toString(),
     );
   }
 }

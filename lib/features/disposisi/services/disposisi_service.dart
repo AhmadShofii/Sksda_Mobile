@@ -24,7 +24,7 @@ class DisposisiService {
             .map((item) => DisposisiItem.fromJson(item as Map<String, dynamic>))
             .toList();
       }
-      return [];
+      throw const FormatException('Respons daftar disposisi tidak valid.');
     } catch (_) {
       rethrow;
     }
@@ -36,10 +36,18 @@ class DisposisiService {
       if (response is Map && response['data'] is Map) {
         return DisposisiItem.fromJson(response['data'] as Map<String, dynamic>);
       }
-      return null;
+      throw const FormatException('Respons detail disposisi tidak valid.');
     } catch (_) {
       rethrow;
     }
+  }
+
+  static Future<List<Map<String, dynamic>>> getTimeline(int id) async {
+    final response = await ApiClient.get(ApiConfig.disposisiTimeline(id));
+    if (response is! Map || response['status'] != true || response['data'] is! Map || response['data']['timeline'] is! List) {
+      throw const FormatException('Respons riwayat tidak valid.');
+    }
+    return (response['data']['timeline'] as List).map((row) => Map<String, dynamic>.from(row as Map)).toList();
   }
 
   static Future<void> terimaDisposisi(int id) async {

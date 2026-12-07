@@ -29,7 +29,12 @@ class ProfilService {
       'telepon': telepon.trim(),
     };
 
-    await ApiClient.put(ApiConfig.profil, body: body);
+    final generation = AuthStorage.generation;
+    final response = await ApiClient.put(ApiConfig.profil, body: body);
+    if (response is! Map || response['status'] != true) {
+      throw const FormatException('Pembaruan profil belum dikonfirmasi.');
+    }
+    if (generation != AuthStorage.generation) return;
 
     // Update local user object
     final current = AuthStorage.currentUser;
@@ -39,11 +44,7 @@ class ProfilService {
         email: email,
         noWhatsapp: telepon,
       );
-      await AuthStorage.saveSession(
-        token: AuthStorage.token!,
-        expiresAt: '',
-        user: updated,
-      );
+      await AuthStorage.updateUserIfCurrent(generation, updated);
     }
   }
 
@@ -56,7 +57,8 @@ class ProfilService {
       'kata_sandi_baru': newPassword,
     };
 
+    final generation = AuthStorage.generation;
     await ApiClient.post(ApiConfig.profilPassword, body: body);
-    await AuthStorage.clearSession();
+    await AuthStorage.clearSessionIfCurrent(generation);
   }
 }

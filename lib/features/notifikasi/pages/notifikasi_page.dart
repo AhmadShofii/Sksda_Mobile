@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_header.dart';
@@ -11,6 +12,7 @@ class NotifikasiPage extends StatefulWidget {
   final VoidCallback? onProfileTap;
   final VoidCallback? onBackTap;
   final bool showHeader;
+  final ValueChanged<String>? onModuleTap;
 
   const NotifikasiPage({
     super.key,
@@ -19,6 +21,7 @@ class NotifikasiPage extends StatefulWidget {
     this.onProfileTap,
     this.onBackTap,
     this.showHeader = true,
+    this.onModuleTap,
   });
 
   @override
@@ -28,6 +31,10 @@ class NotifikasiPage extends StatefulWidget {
 class _NotifikasiPageState extends State<NotifikasiPage> {
   List<NotifikasiItem> _items = [];
   bool _isLoading = true;
+  bool _failed = false;
+  bool _busy = false;
+  int _request = 0;
+  int _serverUnread = 0;
   String _selectedFilter = 'Semua';
   final TextEditingController _searchController = TextEditingController();
 
@@ -43,6 +50,14 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
   void initState() {
     super.initState();
     _loadNotifikasi();
+    _loadFilterPreference();
+  }
+
+  Future<void> _loadFilterPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted && _selectedFilter == 'Semua' && (prefs.getBool('notification_unread_only') ?? false)) setState(() => _selectedFilter = 'Belum Dibaca');
+    } catch (_) { /* Default filter remains available. */ }
   }
 
   @override
@@ -52,34 +67,28 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
   }
 
   Future<void> _loadNotifikasi() async {
-    setState(() => _isLoading = true);
+    final request = ++_request;
+    setState(() { _isLoading = true; _failed = false; });
     try {
       final list = await NotifikasiService.getNotifikasiList();
-      if (mounted) {
-        setState(() {
-          _items = list;
-          _isLoading = false;
-        });
-      }
+      final count = await NotifikasiService.getUnreadCount();
+      if (!mounted || request != _request) return;
+      setState(() { _items = list; _serverUnread = count; _isLoading = false; });
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && request == _request) setState(() { _items = []; _serverUnread = 0; _failed = true; _isLoading = false; });
     }
   }
 
   Future<void> _markAllAsRead() async {
-    await NotifikasiService.markAllAsRead();
-    setState(() {
-      for (final item in _items) {
-        item.isRead = true;
-      }
-    });
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Semua notifikasi telah ditandai sebagai dibaca'),
-          backgroundColor: AppColors.primaryBlue,
-        ),
-      );
+    if (_busy || _isLoading || _failed) return;
+    setState(() => _busy = true);
+    try {
+      await NotifikasiService.markAllAsRead();
+      if (mounted) await _loadNotifikasi();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal memperbarui status baca.')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -105,7 +114,7 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
     }).toList();
   }
 
-  int get _unreadCount => _items.where((i) => !i.isRead).length;
+  int get _unreadCount => _serverUnread;
   int get _suratCount => _items.where((i) => i.tipe == 'surat').length;
   int get _tugasCount => _items.where((i) => i.tipe == 'tugas').length;
 
@@ -502,6 +511,8 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
                           ),
                         ),
                       )
+                    else if (_failed)
+                      Center(child: TextButton(onPressed: _loadNotifikasi, child: const Text('Gagal memuat notifikasi. Coba lagi')))
                     else if (_filteredItems.isEmpty)
                       Container(
                         padding: const EdgeInsets.all(32),
@@ -676,9 +687,26 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
 
     return InkWell(
       onTap: () async {
-        if (!item.isRead) {
-          await NotifikasiService.markAsRead(item.id);
-          setState(() => item.isRead = true);
+        if (_busy || _isLoading) return;
+        setState(() => _busy = true);
+        try {
+          if (!item.isRead) {
+            await NotifikasiService.markAsRead(item.id);
+            if (!mounted) return;
+            await _loadNotifikasi();
+          }
+          if (!mounted) return;
+          final open = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+            title: Text(item.judul), content: SingleChildScrollView(child: Text(item.pesan)),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Tutup')),
+              if (widget.onModuleTap != null && ['surat', 'tugas', 'dokumen'].contains(item.tipe))
+                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Buka modul'))],
+          ));
+          if (mounted && open == true) widget.onModuleTap?.call(item.tipe);
+        } catch (_) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal memperbarui notifikasi.')));
+        } finally {
+          if (mounted) setState(() => _busy = false);
         }
       },
       child: Container(

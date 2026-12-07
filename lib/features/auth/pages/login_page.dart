@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../services/auth_service.dart';
 import 'register_page.dart';
+import 'forgot_password_page.dart';
 
 class LoginPage extends StatefulWidget {
   final VoidCallback onLoginSuccess;
@@ -31,7 +32,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _handleLogin() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !(_formKey.currentState?.validate() ?? false)) return;
 
     setState(() => _isLoading = true);
 
@@ -231,6 +232,7 @@ class _LoginPageState extends State<LoginPage> {
                     const SizedBox(height: 6),
                     TextFormField(
                       controller: _usernameController,
+                       enabled: !_isLoading,
                       style: const TextStyle(fontSize: 13),
                       decoration: InputDecoration(
                         hintText: 'Masukkan email atau username anda',
@@ -279,11 +281,12 @@ class _LoginPageState extends State<LoginPage> {
                     const SizedBox(height: 6),
                     TextFormField(
                       controller: _passwordController,
+                       enabled: !_isLoading,
                       obscureText: _obscurePassword,
                       style: const TextStyle(fontSize: 13),
                       decoration: InputDecoration(
                         hintText:
-                            'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢',
+                            '••••••••••••••••',
                         hintStyle: const TextStyle(
                           fontSize: 14,
                           color: AppColors.textMuted,
@@ -457,12 +460,10 @@ class _LoginPageState extends State<LoginPage> {
                     // FORGOT PASSWORD
                     Center(
                       child: TextButton(
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Fitur lupa password dapat menggunakan endpoint reset-password backend.',
-                              ),
+                        onPressed: _isLoading ? null : () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ForgotPasswordPage(),
                             ),
                           );
                         },
@@ -479,7 +480,7 @@ class _LoginPageState extends State<LoginPage> {
                     // SIGN UP LINK
                     Center(
                       child: TextButton(
-                        onPressed: _navigateToRegister,
+                        onPressed: _isLoading ? null : _navigateToRegister,
                         child: const Text(
                           'Sign Up !',
                           style: TextStyle(

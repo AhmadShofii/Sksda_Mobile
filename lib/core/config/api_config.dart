@@ -1,38 +1,44 @@
-import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 
 class ApiConfig {
   ApiConfig._();
 
-  static String _overrideBaseUrl = '';
-
   static String get defaultBaseUrl {
-    if (kIsWeb) {
-      return 'http://localhost:8080/api';
+    if (kReleaseMode || kProfileMode) {
+      return 'https://sksda.zetech.id/api';
     }
-    try {
-      if (Platform.isAndroid) {
-        // 10.0.2.2 is standard Android emulator host mapping.
-        // For physical device, user can set LAN IP in settings.
-        return 'http://10.0.2.2:8080/api';
-      }
-    } catch (_) {}
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:8080/api';
+    }
     return 'http://localhost:8080/api';
   }
 
-  static String get baseUrl {
-    if (_overrideBaseUrl.isNotEmpty) {
-      return _overrideBaseUrl;
-    }
-    return defaultBaseUrl;
-  }
+  static String get baseUrl => defaultBaseUrl;
 
   static void setBaseUrl(String url) {
-    _overrideBaseUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
+    if (url != baseUrl) {
+      throw ArgumentError('Konfigurasi server tidak diizinkan.');
+    }
+  }
+
+  static Uri validateRequestUrl(String url) {
+    final uri = Uri.parse(url);
+    final base = Uri.parse(baseUrl);
+    if (uri.scheme != base.scheme || uri.host != base.host ||
+        uri.port != base.port || uri.userInfo.isNotEmpty ||
+        uri.hasFragment || !uri.path.startsWith('/api/') ||
+        uri.pathSegments.any((s) => s == '.' || s == '..' ||
+            s.contains('/') || s.contains('\\') || s.contains('%'))) {
+      throw ArgumentError('Tujuan API tidak diizinkan.');
+    }
+    return uri;
   }
 
   // Endpoints
   static String get login => '$baseUrl/auth/login';
+  static String get mobileForgotPassword => '$baseUrl/auth/mobile/forgot-password';
+  static String get mobileVerifyOtp => '$baseUrl/auth/mobile/verify-otp';
+  static String get mobileResetPassword => '$baseUrl/auth/mobile/reset-password';
   static String get register => '$baseUrl/auth/register';
   static String get logout => '$baseUrl/auth/logout';
   static String get publicResorts => '$baseUrl/public/resorts';
