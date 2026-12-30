@@ -22,7 +22,6 @@ class _LoginPageState extends State<LoginPage> {
   bool _obscurePassword = true;
   bool _rememberMe = true;
   bool _isLoading = false;
-  String _selectedRole = 'Staf';
 
   @override
   void dispose() {
@@ -95,8 +94,6 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-
     return Scaffold(
       backgroundColor: Colors.white,
       body: SingleChildScrollView(
@@ -334,59 +331,27 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     const SizedBox(height: 16),
 
-                    // ROLE FIELD (Staff Only)
-                    const Text(
-                      'Role',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
+                    // Mobile application is dedicated to Staff accounts.
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 3,
-                      ),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
-                        color: AppColors.inputBg,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.border),
+                        color: AppColors.blueLight,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.blueLight),
                       ),
-                      child: Row(
+                      child: const Row(
                         children: [
-                          const Icon(
-                            Icons.person_outline,
-                            color: AppColors.textMuted,
-                            size: 19,
-                          ),
-                          const SizedBox(width: 10),
+                          Icon(Icons.verified_user_outlined,
+                              color: AppColors.primaryBlue, size: 18),
+                          SizedBox(width: 10),
                           Expanded(
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<String>(
-                                value: _selectedRole,
-                                isExpanded: true,
-                                icon: const Icon(
-                                  Icons.keyboard_arrow_down,
-                                  color: AppColors.textMuted,
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textDark,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                                items: const [
-                                  DropdownMenuItem(
-                                    value: 'Staf',
-                                    child: Text('Staf (Pegawai)'),
-                                  ),
-                                ],
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() => _selectedRole = val);
-                                  }
-                                },
+                            child: Text(
+                              'Aplikasi khusus Pegawai (Staff)',
+                              style: TextStyle(
+                                color: AppColors.primaryBlue,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),

@@ -128,4 +128,65 @@ class DashboardService {
       );
     }).toList();
   }
+
+  /// Modul counts are read from existing Staff-authorized endpoints.
+  /// A null value means the endpoint could not be read; it is never shown as zero.
+  static Future<DashboardModuleStats> loadModuleStats() async {
+    Future<int?> pagedTotal(String url) async {
+      try {
+        final response = await ApiClient.get(
+          url,
+          queryParams: const {'per_page': '1'},
+        );
+        if (response is! Map || response['status'] != true) return null;
+        final pagination = response['pagination'];
+        if (pagination is! Map) return null;
+        final total = pagination['total'];
+        if (total is int && total >= 0) return total;
+        return int.tryParse(total?.toString() ?? '');
+      } catch (_) {
+        return null;
+      }
+    }
+
+    Future<int?> patrolTotal() async {
+      try {
+        final response = await ApiClient.get('${ApiConfig.baseUrl}/laporan-patroli');
+        // Backend returns a raw array for this endpoint, not {data, pagination}.
+        if (response is List) return response.length;
+        return null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final results = await Future.wait<int?>([
+      pagedTotal(ApiConfig.suratMasuk),
+      pagedTotal(ApiConfig.suratKeluar),
+      pagedTotal(ApiConfig.arsip),
+      patrolTotal(),
+    ]);
+
+    return DashboardModuleStats(
+      suratMasuk: results[0],
+      suratKeluar: results[1],
+      arsip: results[2],
+      laporanPatroli: results[3],
+    );
+  }
+}
+
+
+class DashboardModuleStats {
+  final int? suratMasuk;
+  final int? suratKeluar;
+  final int? arsip;
+  final int? laporanPatroli;
+
+  const DashboardModuleStats({
+    required this.suratMasuk,
+    required this.suratKeluar,
+    required this.arsip,
+    required this.laporanPatroli,
+  });
 }

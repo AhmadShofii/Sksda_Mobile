@@ -37,153 +37,285 @@ class _ProfilPageState extends State<ProfilPage> {
   }
 
   void _showEditProfileDialog() {
-    if (_profil == null) return;
+    final profile = _profil;
+    if (profile == null) return;
 
-    final nameController = TextEditingController(text: _profil!.nama);
-    final emailController = TextEditingController(text: _profil!.email);
-    final phoneController = TextEditingController(text: _profil!.telepon);
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController(text: profile.nama);
+    final emailController = TextEditingController(text: profile.email);
+    final phoneController = TextEditingController(text: profile.telepon);
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Edit Profil',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        titlePadding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
+        contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 4),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        title: const Row(
+          children: [
+            Icon(Icons.manage_accounts_outlined,
+                color: AppColors.primaryBlue),
+            SizedBox(width: 10),
+            Text('Edit Profil',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+          ],
         ),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: 'Nama Lengkap'),
+          child: SizedBox(
+            width: 420,
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: nameController,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama lengkap',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Nama lengkap wajib diisi'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Email resmi',
+                      prefixIcon: Icon(Icons.mail_outline),
+                    ),
+                    validator: (value) {
+                      final email = value?.trim() ?? '';
+                      if (email.isEmpty || !email.contains('@')) {
+                        return 'Masukkan alamat email yang valid';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: phoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Nomor WhatsApp / Telepon',
+                      prefixIcon: Icon(Icons.phone_outlined),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: emailController,
-                decoration: const InputDecoration(labelText: 'Email Resmi'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: phoneController,
-                decoration: const InputDecoration(
-                  labelText: 'Nomor WhatsApp / Telepon',
-                ),
-              ),
-            ],
+            ),
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Batal'),
           ),
-          FilledButton(
+          FilledButton.icon(
+            icon: const Icon(Icons.save_outlined, size: 18),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.primaryBlue,
             ),
             onPressed: () async {
-              Navigator.pop(ctx);
+              if (!(formKey.currentState?.validate() ?? false)) return;
+              Navigator.pop(dialogContext);
               try {
                 await ProfilService.updateProfile(
                   nama: nameController.text.trim(),
                   email: emailController.text.trim(),
                   telepon: phoneController.text.trim(),
                 );
-                _loadProfile();
+                if (!mounted) return;
+                await _loadProfile();
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Profil berhasil diperbarui.'),
                     backgroundColor: AppColors.green,
                   ),
                 );
-              } catch (e) {
+              } catch (error) {
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(e.toString().replaceAll('Exception: ', '')),
+                    content: Text(
+                      error.toString().replaceAll('Exception: ', ''),
+                    ),
                     backgroundColor: AppColors.red,
                   ),
                 );
               }
             },
-            child: const Text('Simpan'),
+            label: const Text('Simpan perubahan'),
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      nameController.dispose();
+      emailController.dispose();
+      phoneController.dispose();
+    });
   }
 
   void _showChangePasswordDialog() {
+    final formKey = GlobalKey<FormState>();
     final oldPasswordController = TextEditingController();
     final newPasswordController = TextEditingController();
+    final confirmPasswordController = TextEditingController();
+    var obscureOld = true;
+    var obscureNew = true;
+    var obscureConfirm = true;
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Ganti Password',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: oldPasswordController,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Kata Sandi Lama'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: newPasswordController,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Kata Sandi Baru (Min. 8 karakter)',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          titlePadding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
+          contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 4),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          title: const Row(
+            children: [
+              Icon(Icons.lock_reset_outlined, color: AppColors.primaryBlue),
+              SizedBox(width: 10),
+              Text('Ganti Password',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 420,
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: oldPasswordController,
+                      obscureText: obscureOld,
+                      decoration: InputDecoration(
+                        labelText: 'Password lama',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setDialogState(() => obscureOld = !obscureOld),
+                          icon: Icon(obscureOld
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined),
+                        ),
+                      ),
+                      validator: (value) => value == null || value.isEmpty
+                          ? 'Password lama wajib diisi'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: newPasswordController,
+                      obscureText: obscureNew,
+                      decoration: InputDecoration(
+                        labelText: 'Password baru',
+                        helperText: 'Minimal 8 karakter',
+                        prefixIcon: const Icon(Icons.password_outlined),
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setDialogState(() => obscureNew = !obscureNew),
+                          icon: Icon(obscureNew
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined),
+                        ),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.length < 8) {
+                          return 'Password minimal 8 karakter';
+                        }
+                        if (value == oldPasswordController.text) {
+                          return 'Password baru harus berbeda';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: confirmPasswordController,
+                      obscureText: obscureConfirm,
+                      decoration: InputDecoration(
+                        labelText: 'Konfirmasi password baru',
+                        prefixIcon: const Icon(Icons.verified_user_outlined),
+                        suffixIcon: IconButton(
+                          onPressed: () => setDialogState(
+                              () => obscureConfirm = !obscureConfirm),
+                          icon: Icon(obscureConfirm
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined),
+                        ),
+                      ),
+                      validator: (value) =>
+                          value != newPasswordController.text
+                              ? 'Konfirmasi password tidak sama'
+                              : null,
+                    ),
+                  ],
+                ),
               ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check_circle_outline, size: 18),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryBlue,
+              ),
+              onPressed: () async {
+                if (!(formKey.currentState?.validate() ?? false)) return;
+                final oldPass = oldPasswordController.text;
+                final newPass = newPasswordController.text;
+                Navigator.pop(dialogContext);
+                try {
+                  await ProfilService.changePassword(
+                    oldPassword: oldPass,
+                    newPassword: newPass,
+                  );
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Password berhasil diubah. Silakan masuk kembali.',
+                      ),
+                      backgroundColor: AppColors.green,
+                    ),
+                  );
+                  await AuthService.logout();
+                } catch (error) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        error.toString().replaceAll('Exception: ', ''),
+                      ),
+                      backgroundColor: AppColors.red,
+                    ),
+                  );
+                }
+              },
+              label: const Text('Perbarui password'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryBlue,
-            ),
-            onPressed: () async {
-              final oldPass = oldPasswordController.text;
-              final newPass = newPasswordController.text;
-              if (newPass.length < 8) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Password baru minimal 8 karakter.'),
-                    backgroundColor: AppColors.orange,
-                  ),
-                );
-                return;
-              }
-              Navigator.pop(ctx);
-              try {
-                await ProfilService.changePassword(
-                  oldPassword: oldPass,
-                  newPassword: newPass,
-                );
-                if (widget.onLogout != null) widget.onLogout!();
-              } catch (e) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(e.toString().replaceAll('Exception: ', '')),
-                    backgroundColor: AppColors.red,
-                  ),
-                );
-              }
-            },
-            child: const Text('Ganti & Keluar'),
-          ),
-        ],
       ),
-    );
+    ).whenComplete(() {
+      oldPasswordController.dispose();
+      newPasswordController.dispose();
+      confirmPasswordController.dispose();
+    });
   }
 
   void _handleLogout() {
@@ -307,7 +439,7 @@ class _ProfilPageState extends State<ProfilPage> {
                         radius: 46,
                         backgroundColor: AppColors.blueLight,
                         child: Text(
-                          p != null && p.nama.isNotEmpty
+                          p.nama.isNotEmpty
                               ? p.nama
                                     .trim()
                                     .split(' ')
@@ -758,7 +890,7 @@ class _ProfilPageState extends State<ProfilPage> {
                           child: Column(
                             children: [
                               Text(
-                                'Tidak tersedia',
+                                p.tugasSelesai.toString(),
                                 style: const TextStyle(
                                   fontSize: 26,
                                   fontWeight: FontWeight.bold,
@@ -788,7 +920,7 @@ class _ProfilPageState extends State<ProfilPage> {
                           child: Column(
                             children: [
                               Text(
-                                'Tidak tersedia',
+                                p.disposisiMasuk.toString(),
                                 style: const TextStyle(
                                   fontSize: 26,
                                   fontWeight: FontWeight.bold,

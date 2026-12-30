@@ -47,7 +47,8 @@ class ProfilPegawai {
       jabatan:
           json['jabatan']?.toString() ?? '',
       role: json['role']?.toString() ?? '',
-      nip: json['nip']?.toString() ?? '',
+      tugasSelesai: int.tryParse(json['tugas_selesai']?.toString() ?? '') ?? 0,
+      disposisiMasuk: int.tryParse(json['disposisi_masuk']?.toString() ?? '') ?? 0,      nip: json['nip']?.toString() ?? '',
       seksiUnit: json['resort_id'] == null ? '' : 'Resort ID ${json['resort_id']}',
     );
   }
